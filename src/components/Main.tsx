@@ -281,6 +281,7 @@ const Main: React.FC = () => {
         setWithdrawInput("");
         refetchAll();
       }
+    
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
@@ -298,7 +299,7 @@ const Main: React.FC = () => {
 
   if (!isConnected) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-gray-50">
+      <div className="flex items-center justify-center min-h-screen bg-white">
         <div className="text-center p-8 bg-white rounded-lg shadow-lg">
           <h2 className="text-2xl font-bold text-gray-800 mb-4">Welcome to BorrowFi</h2>
           <p className="text-gray-600 mb-6">Please connect your wallet to continue</p>
@@ -308,7 +309,7 @@ const Main: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
+    <div className="min-h-screen bg-white p-8">
       {/* Notification */}
       {notification.message && (
         <div className={`fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
@@ -331,7 +332,7 @@ const Main: React.FC = () => {
             </div>
             <div className="text-center p-4 bg-green-50 rounded-lg">
               <p className="text-sm text-gray-600">Total Collateral</p>
-              <p className="text-2xl font-bold text-green-600">
+              <p className="text-sm font-normal text-green-600">
                 {formatEther(totalCollateral ?? BigInt(0))} CLT
               </p>
             </div>
