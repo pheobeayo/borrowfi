@@ -291,10 +291,15 @@ const Main: React.FC = () => {
     }
   };
 
+  // Simplified input change handler
   const handleInputChange = (
     setter: React.Dispatch<React.SetStateAction<string>>
   ) => (e: React.ChangeEvent<HTMLInputElement>): void => {
-    setter(e.target.value);
+    const value = e.target.value;
+    // Allow empty string, numbers, and decimal points
+    if (value === '' || /^\d*\.?\d*$/.test(value)) {
+      setter(value);
+    }
   };
 
   if (!isConnected) {
@@ -312,7 +317,7 @@ const Main: React.FC = () => {
     <div className="min-h-screen bg-white p-8">
       {/* Notification */}
       {notification.message && (
-        <div className={`fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+        <div className={`fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 transition-all duration-300 ${
           notification.type === "error" ? "bg-red-500 text-white" : "bg-green-500 text-white"
         }`}>
           {notification.message}
@@ -407,16 +412,22 @@ const Main: React.FC = () => {
             <h3 className="text-xl font-bold text-gray-800 mb-4">Add Collateral</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="clt-input" className="block text-sm font-medium text-gray-700 mb-2">
                   Amount (CLT)
                 </label>
                 <input
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  type="number"
+                  id="clt-input"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                  type="text"
+                  inputMode="decimal"
                   value={cltInput}
                   onChange={handleInputChange(setCltInput)}
                   placeholder="Enter amount"
+                  disabled={isLoading}
                 />
+                <p className="text-xs text-gray-500 mt-1">
+                  Available: {formatEther(userCLT ?? BigInt(0))} CLT
+                </p>
               </div>
               <button
                 className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
@@ -433,16 +444,22 @@ const Main: React.FC = () => {
             <h3 className="text-xl font-bold text-gray-800 mb-4">Withdraw Collateral</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="withdraw-input" className="block text-sm font-medium text-gray-700 mb-2">
                   Amount (CLT)
                 </label>
                 <input
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  type="number"
+                  id="withdraw-input"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent outline-none"
+                  type="text"
+                  inputMode="decimal"
                   value={withdrawInput}
                   onChange={handleInputChange(setWithdrawInput)}
                   placeholder="Enter amount"
+                  disabled={isLoading}
                 />
+                <p className="text-xs text-gray-500 mt-1">
+                  Deposited: {formatEther(userCollateral ?? BigInt(0))} CLT
+                </p>
               </div>
               <button
                 className="w-full bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
@@ -459,16 +476,22 @@ const Main: React.FC = () => {
             <h3 className="text-xl font-bold text-gray-800 mb-4">Borrow</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="borrow-input" className="block text-sm font-medium text-gray-700 mb-2">
                   Amount (BFI)
                 </label>
                 <input
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                  type="number"
+                  id="borrow-input"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent outline-none"
+                  type="text"
+                  inputMode="decimal"
                   value={borrowInput}
                   onChange={handleInputChange(setBorrowInput)}
                   placeholder="Enter amount"
+                  disabled={isLoading}
                 />
+                <p className="text-xs text-gray-500 mt-1">
+                  Available: {formatEther(availableBorrow ?? BigInt(0))} BFI
+                </p>
               </div>
               <button
                 className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
@@ -485,16 +508,22 @@ const Main: React.FC = () => {
             <h3 className="text-xl font-bold text-gray-800 mb-4">Repay Loan</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="repay-input" className="block text-sm font-medium text-gray-700 mb-2">
                   Amount (BFI)
                 </label>
                 <input
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                  type="number"
+                  id="repay-input"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none"
+                  type="text"
+                  inputMode="decimal"
                   value={repayInput}
                   onChange={handleInputChange(setRepayInput)}
                   placeholder="Enter amount"
+                  disabled={isLoading}
                 />
+                <p className="text-xs text-gray-500 mt-1">
+                  Outstanding: {formatEther(userLoan ?? BigInt(0))} BFI | Balance: {formatEther(userBFI ?? BigInt(0))} BFI
+                </p>
               </div>
               <button
                 className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
@@ -503,6 +532,29 @@ const Main: React.FC = () => {
               >
                 {isLoading ? "Processing..." : "Repay"}
               </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Debug Section */}
+        <div className="bg-white rounded-lg shadow-lg p-6">
+          <h3 className="text-lg font-bold text-gray-800 mb-4">Debug Info</h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+            <div>
+              <p className="font-medium">CLT Input:</p>
+              <p className="text-gray-600">"{cltInput}"</p>
+            </div>
+            <div>
+              <p className="font-medium">Borrow Input:</p>
+              <p className="text-gray-600">"{borrowInput}"</p>
+            </div>
+            <div>
+              <p className="font-medium">Repay Input:</p>
+              <p className="text-gray-600">"{repayInput}"</p>
+            </div>
+            <div>
+              <p className="font-medium">Withdraw Input:</p>
+              <p className="text-gray-600">"{withdrawInput}"</p>
             </div>
           </div>
         </div>
