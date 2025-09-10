@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import contracts from "../contracts";
 import { formatEther, parseEther, zeroAddress } from "viem";
@@ -44,12 +43,14 @@ const Main: React.FC = () => {
     args: [connectedAccount ?? zeroAddress]
   });
 
-  const { data: userLTC, refetch: refetchUserLTC } = useReadContract({
+  // Global protocol LTC (not user-specific)
+  const { data: protocolLTC, refetch: refetchProtocolLTC } = useReadContract({
     ...contracts.borrowFi,
     functionName: "getLTC",
   });
 
-  const { data: isHealthy, refetch: refetchIsHealthy } = useReadContract({
+  // Global protocol health (not user-specific)
+  const { data: isProtocolHealthy, refetch: refetchIsProtocolHealthy } = useReadContract({
     ...contracts.borrowFi,
     functionName: "isHealthy",
   });
@@ -72,7 +73,6 @@ const Main: React.FC = () => {
     args: [contracts.borrowFi.address]
   });
 
-  
   const { refetch: refetchAvailableCLT } = useReadContract({
     ...contracts.cltToken,
     functionName: "balanceOf",
@@ -91,14 +91,25 @@ const Main: React.FC = () => {
     args: [connectedAccount ?? zeroAddress, contracts.borrowFi.address]
   });
 
+  // Calculate user-specific LTC
+  const calculateUserLTC = (): number => {
+    if (!userCollateral || !userLoan || userCollateral === BigInt(0)) return 0;
+    return (Number(formatEther(userLoan)) / Number(formatEther(userCollateral))) * 100;
+  };
+
+  // Check if user's position is healthy (assuming 80% is the threshold)
+  const isUserHealthy = (): boolean => {
+    return calculateUserLTC() < 80;
+  };
+
   // Refetch all data
   const refetchAll = (): void => {
     refetchTotalBorrowed();
     refetchTotalCollateral();
     refetchUserCollateral();
     refetchUserLoan();
-    refetchUserLTC();
-    refetchIsHealthy();
+    refetchProtocolLTC();
+    refetchIsProtocolHealthy();
     refetchUserCLT();
     refetchUserBFI();
     refetchAvailableBorrow();
@@ -152,6 +163,7 @@ const Main: React.FC = () => {
         setCltInput("");
         refetchAll();
       }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
       showNotification(error.message || "Transaction failed", "error");
@@ -186,6 +198,7 @@ const Main: React.FC = () => {
         setBorrowInput("");
         refetchAll();
       }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
       showNotification(error.message || "Borrow failed", "error");
@@ -233,6 +246,7 @@ const Main: React.FC = () => {
         setRepayInput("");
         refetchAll();
       }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
       showNotification(error.message || "Repayment failed", "error");
@@ -267,6 +281,7 @@ const Main: React.FC = () => {
         setWithdrawInput("");
         refetchAll();
       }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
       showNotification(error.message || "Withdrawal failed", "error");
@@ -307,7 +322,7 @@ const Main: React.FC = () => {
         {/* Protocol Stats */}
         <div className="bg-white rounded-lg shadow-lg p-6">
           <h2 className="text-2xl font-bold text-gray-800 mb-6">Protocol Overview</h2>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
             <div className="text-center p-4 bg-blue-50 rounded-lg">
               <p className="text-sm text-gray-600">Total Borrowed</p>
               <p className="text-2xl font-bold text-blue-600">
@@ -326,10 +341,16 @@ const Main: React.FC = () => {
                 {formatEther(availableBorrow ?? BigInt(0))} BFI
               </p>
             </div>
+            <div className="text-center p-4 bg-yellow-50 rounded-lg">
+              <p className="text-sm text-gray-600">Protocol LTC</p>
+              <p className="text-2xl font-bold text-yellow-600">
+                {Number(protocolLTC ?? 0)}%
+              </p>
+            </div>
             <div className="text-center p-4 bg-orange-50 rounded-lg">
               <p className="text-sm text-gray-600">Protocol Health</p>
-              <p className={`text-2xl font-bold ${isHealthy ? "text-green-600" : "text-red-600"}`}>
-                {isHealthy ? "Healthy" : "Unhealthy"}
+              <p className={`text-2xl font-bold ${isProtocolHealthy ? "text-green-600" : "text-red-600"}`}>
+                {isProtocolHealthy ? "Healthy" : "Unhealthy"}
               </p>
             </div>
           </div>
@@ -338,7 +359,7 @@ const Main: React.FC = () => {
         {/* User Stats */}
         <div className="bg-white rounded-lg shadow-lg p-6">
           <h2 className="text-2xl font-bold text-gray-800 mb-6">Your Position</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6">
             <div className="text-center p-4 bg-gray-50 rounded-lg">
               <p className="text-sm text-gray-600">Your Collateral</p>
               <p className="text-xl font-bold text-gray-800">
@@ -364,9 +385,15 @@ const Main: React.FC = () => {
               </p>
             </div>
             <div className="text-center p-4 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-600">Loan-to-Collateral</p>
+              <p className="text-sm text-gray-600">Your LTC</p>
               <p className="text-xl font-bold text-gray-800">
-                {Number(userLTC ?? 0)}%
+                {calculateUserLTC().toFixed(2)}%
+              </p>
+            </div>
+            <div className="text-center p-4 bg-gray-50 rounded-lg">
+              <p className="text-sm text-gray-600">Position Health</p>
+              <p className={`text-xl font-bold ${isUserHealthy() ? "text-green-600" : "text-red-600"}`}>
+                {isUserHealthy() ? "Healthy" : "At Risk"}
               </p>
             </div>
           </div>

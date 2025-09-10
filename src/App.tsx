@@ -7,7 +7,7 @@ function App() {
 
   return (
     
-     <div className="min-h-screen bg-white w-screen ">
+     <div className="min-h-screen bg-white w-full">
       <Header />
       <Main />
     </div>
