@@ -7,3 +7,4 @@ export const config = createConfig({
     [sepolia.id]: http(),
   },
 });
+export const client = config.getClient();
