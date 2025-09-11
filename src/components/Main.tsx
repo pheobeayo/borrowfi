@@ -1,8 +1,11 @@
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import contracts from "../contracts";
 import { formatEther, parseEther, zeroAddress } from "viem";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import React from "react";
+import { getParsedError } from "../utils.ts";
+import { waitForTransactionReceipt } from "viem/actions";
+import { client } from "../config.ts";
 
 interface Notification {
   message: string;
@@ -91,6 +94,39 @@ const Main: React.FC = () => {
     args: [connectedAccount ?? zeroAddress, contracts.borrowFi.address]
   });
 
+  // Memoized parsed amounts
+  const parsedCltAmount = useMemo(() => {
+    try {
+      return cltInput ? parseEther(cltInput) : BigInt(0);
+    } catch {
+      return BigInt(0);
+    }
+  }, [cltInput]);
+
+  const parsedBorrowAmount = useMemo(() => {
+    try {
+      return borrowInput ? parseEther(borrowInput) : BigInt(0);
+    } catch {
+      return BigInt(0);
+    }
+  }, [borrowInput]);
+
+  const parsedRepayAmount = useMemo(() => {
+    try {
+      return repayInput ? parseEther(repayInput) : BigInt(0);
+    } catch {
+      return BigInt(0);
+    }
+  }, [repayInput]);
+
+  const parsedWithdrawAmount = useMemo(() => {
+    try {
+      return withdrawInput ? parseEther(withdrawInput) : BigInt(0);
+    } catch {
+      return BigInt(0);
+    }
+  }, [withdrawInput]);
+
   // Calculate user-specific LTC
   const calculateUserLTC = (): number => {
     if (!userCollateral || !userLoan || userCollateral === BigInt(0)) return 0;
@@ -103,19 +139,21 @@ const Main: React.FC = () => {
   };
 
   // Refetch all data
-  const refetchAll = (): void => {
-    refetchTotalBorrowed();
-    refetchTotalCollateral();
-    refetchUserCollateral();
-    refetchUserLoan();
-    refetchProtocolLTC();
-    refetchIsProtocolHealthy();
-    refetchUserCLT();
-    refetchUserBFI();
-    refetchAvailableBorrow();
-    refetchAvailableCLT();
-    refetchCltAllowance();
-    refetchBfiAllowance();
+  const refetchAll = async (): Promise<void> => {
+    await Promise.all([
+      refetchTotalBorrowed(),
+      refetchTotalCollateral(),
+      refetchUserCollateral(),
+      refetchUserLoan(),
+      refetchProtocolLTC(),
+      refetchIsProtocolHealthy(),
+      refetchUserCLT(),
+      refetchUserBFI(),
+      refetchAvailableBorrow(),
+      refetchAvailableCLT(),
+      refetchCltAllowance(),
+      refetchBfiAllowance()
+    ]);
   };
 
   // Show notification
@@ -123,6 +161,16 @@ const Main: React.FC = () => {
     setNotification({ message, type });
     setTimeout(() => setNotification({ message: "", type: "success" }), 5000);
   };
+
+  // Check if CLT allowance is sufficient
+  const hasCLTAllowance = useMemo(() => {
+    return Boolean(cltAllowance && cltAllowance >= parsedCltAmount);
+  }, [cltAllowance, parsedCltAmount]);
+
+  // Check if BFI allowance is sufficient
+  const hasBFIAllowance = useMemo(() => {
+    return Boolean(bfiAllowance && bfiAllowance >= parsedRepayAmount);
+  }, [bfiAllowance, parsedRepayAmount]);
 
   // Add Collateral Function
   const addCollateral = async (): Promise<void> => {
@@ -133,40 +181,65 @@ const Main: React.FC = () => {
 
     setIsLoading(true);
     try {
-      const parsedAmount = parseEther(cltInput);
-      
-      if (userCLT && userCLT < parsedAmount) {
+      if (userCLT && userCLT < parsedCltAmount) {
         throw new Error("Insufficient CLT balance");
-      }
-
-      // Check if approval is needed
-      if (parsedAmount > (cltAllowance ?? BigInt(0))) {
-        const approveTxHash = await writeContractAsync({
-          ...contracts.cltToken,
-          functionName: "approve",
-          args: [contracts.borrowFi.address, parsedAmount],
-        });
-
-        if (!approveTxHash) {
-          throw new Error("Approval failed");
-        }
       }
 
       const txHash = await writeContractAsync({
         ...contracts.borrowFi,
         functionName: "addCollateral",
-        args: [parsedAmount]
+        args: [parsedCltAmount]
       });
 
       if (txHash) {
-        showNotification("Collateral added successfully!");
-        setCltInput("");
-        refetchAll();
+        const receipt = await waitForTransactionReceipt(client, { hash: txHash });
+        if (receipt) {
+          showNotification("Collateral added successfully!");
+          setCltInput("");
+          await refetchAll();
+        } else {
+          throw new Error("Transaction failed");
+        }
       }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
-      showNotification(error.message || "Transaction failed", "error");
+      const errorMessage = getParsedError ? getParsedError(error) : error.message || "Transaction failed";
+      showNotification(errorMessage, "error");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Approve CLT Function
+  const approveCLT = async (): Promise<void> => {
+    if (!cltInput || parseFloat(cltInput) <= 0) {
+      showNotification("Please enter a valid amount", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const txHash = await writeContractAsync({
+        ...contracts.cltToken,
+        functionName: "approve",
+        args: [contracts.borrowFi.address, parsedCltAmount],
+      });
+
+      if (txHash) {
+        const receipt = await waitForTransactionReceipt(client, { hash: txHash });
+        if (receipt) {
+          showNotification("CLT approved successfully!");
+          await refetchAll();
+        } else {
+          throw new Error("Approval failed");
+        }
+      }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } catch (error: any) {
+      console.error(error);
+      const errorMessage = getParsedError ? getParsedError(error) : error.message || "Approval failed";
+      showNotification(errorMessage, "error");
     } finally {
       setIsLoading(false);
     }
@@ -181,27 +254,31 @@ const Main: React.FC = () => {
 
     setIsLoading(true);
     try {
-      const parsedAmount = parseEther(borrowInput);
-      
-      if (availableBorrow && availableBorrow < parsedAmount) {
+      if (availableBorrow && availableBorrow < parsedBorrowAmount) {
         throw new Error("Insufficient funds available to borrow");
       }
 
       const txHash = await writeContractAsync({
         ...contracts.borrowFi,
         functionName: "borrow",
-        args: [parsedAmount]
+        args: [parsedBorrowAmount]
       });
 
       if (txHash) {
-        showNotification("Borrowed successfully!");
-        setBorrowInput("");
-        refetchAll();
+        const receipt = await waitForTransactionReceipt(client, { hash: txHash });
+        if (receipt) {
+          showNotification("Borrowed successfully!");
+          setBorrowInput("");
+          await refetchAll();
+        } else {
+          throw new Error("Borrow failed");
+        }
       }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
-      showNotification(error.message || "Borrow failed", "error");
+      const errorMessage = getParsedError ? getParsedError(error) : error.message || "Borrow failed";
+      showNotification(errorMessage, "error");
     } finally {
       setIsLoading(false);
     }
@@ -216,40 +293,65 @@ const Main: React.FC = () => {
 
     setIsLoading(true);
     try {
-      const parsedAmount = parseEther(repayInput);
-      
-      if (userBFI && userBFI < parsedAmount) {
+      if (userBFI && userBFI < parsedRepayAmount) {
         throw new Error("Insufficient BFI balance");
-      }
-
-      // Check if approval is needed
-      if (parsedAmount > (bfiAllowance ?? BigInt(0))) {
-        const approveTxHash = await writeContractAsync({
-          ...contracts.borrowToken,
-          functionName: "approve",
-          args: [contracts.borrowFi.address, parsedAmount],
-        });
-
-        if (!approveTxHash) {
-          throw new Error("Approval failed");
-        }
       }
 
       const txHash = await writeContractAsync({
         ...contracts.borrowFi,
         functionName: "repay",
-        args: [parsedAmount]
+        args: [parsedRepayAmount]
       });
 
       if (txHash) {
-        showNotification("Loan repaid successfully!");
-        setRepayInput("");
-        refetchAll();
+        const receipt = await waitForTransactionReceipt(client, { hash: txHash });
+        if (receipt) {
+          showNotification("Loan repaid successfully!");
+          setRepayInput("");
+          await refetchAll();
+        } else {
+          throw new Error("Repayment failed");
+        }
       }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
-      showNotification(error.message || "Repayment failed", "error");
+      const errorMessage = getParsedError ? getParsedError(error) : error.message || "Repayment failed";
+      showNotification(errorMessage, "error");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Approve BFI Function
+  const approveBFI = async (): Promise<void> => {
+    if (!repayInput || parseFloat(repayInput) <= 0) {
+      showNotification("Please enter a valid amount", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const txHash = await writeContractAsync({
+        ...contracts.borrowToken,
+        functionName: "approve",
+        args: [contracts.borrowFi.address, parsedRepayAmount],
+      });
+
+      if (txHash) {
+        const receipt = await waitForTransactionReceipt(client, { hash: txHash });
+        if (receipt) {
+          showNotification("BFI approved successfully!");
+          await refetchAll();
+        } else {
+          throw new Error("Approval failed");
+        }
+      }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } catch (error: any) {
+      console.error(error);
+      const errorMessage = getParsedError ? getParsedError(error) : error.message || "Approval failed";
+      showNotification(errorMessage, "error");
     } finally {
       setIsLoading(false);
     }
@@ -264,34 +366,36 @@ const Main: React.FC = () => {
 
     setIsLoading(true);
     try {
-      const parsedAmount = parseEther(withdrawInput);
-      
-      if (userCollateral && userCollateral < parsedAmount) {
+      if (userCollateral && userCollateral < parsedWithdrawAmount) {
         throw new Error("Insufficient collateral to withdraw");
       }
 
       const txHash = await writeContractAsync({
         ...contracts.borrowFi,
         functionName: "withdrawCollateral",
-        args: [parsedAmount]
+        args: [parsedWithdrawAmount]
       });
 
       if (txHash) {
-        showNotification("Collateral withdrawn successfully!");
-        setWithdrawInput("");
-        refetchAll();
+        const receipt = await waitForTransactionReceipt(client, { hash: txHash });
+        if (receipt) {
+          showNotification("Collateral withdrawn successfully!");
+          setWithdrawInput("");
+          await refetchAll();
+        } else {
+          throw new Error("Withdrawal failed");
+        }
       }
-    
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       console.error(error);
-      showNotification(error.message || "Withdrawal failed", "error");
+      const errorMessage = getParsedError ? getParsedError(error) : error.message || "Withdrawal failed";
+      showNotification(errorMessage, "error");
     } finally {
       setIsLoading(false);
     }
   };
 
-  
   const handleInputChange = (
     setter: React.Dispatch<React.SetStateAction<string>>
   ) => (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -300,6 +404,32 @@ const Main: React.FC = () => {
     if (value === '' || /^\d*\.?\d*$/.test(value)) {
       setter(value);
     }
+  };
+
+  // Error checking functions
+  const getCltError = (): string => {
+    if (parsedCltAmount === BigInt(0)) return "";
+    if (parsedCltAmount > (userCLT ?? BigInt(0))) return "Insufficient CLT Balance";
+    return "";
+  };
+
+  const getBorrowError = (): string => {
+    if (parsedBorrowAmount === BigInt(0)) return "";
+    if (parsedBorrowAmount > (availableBorrow ?? BigInt(0))) return "Insufficient funds available";
+    return "";
+  };
+
+  const getRepayError = (): string => {
+    if (parsedRepayAmount === BigInt(0)) return "";
+    if (parsedRepayAmount > (userBFI ?? BigInt(0))) return "Insufficient BFI Balance";
+    if (parsedRepayAmount > (userLoan ?? BigInt(0))) return "Amount exceeds loan";
+    return "";
+  };
+
+  const getWithdrawError = (): string => {
+    if (parsedWithdrawAmount === BigInt(0)) return "";
+    if (parsedWithdrawAmount > (userCollateral ?? BigInt(0))) return "Insufficient collateral";
+    return "";
   };
 
   if (!isConnected) {
@@ -428,13 +558,16 @@ const Main: React.FC = () => {
                 <p className="text-xs text-gray-500 mt-1">
                   Available: {formatEther(userCLT ?? BigInt(0))} CLT
                 </p>
+                {getCltError() && (
+                  <p className="text-xs text-red-500 mt-1">{getCltError()}</p>
+                )}
               </div>
               <button
                 className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
-                onClick={addCollateral}
-                disabled={isLoading}
+                onClick={hasCLTAllowance ? addCollateral : approveCLT}
+                disabled={isLoading || (parsedCltAmount === BigInt(0)) || !!getCltError()}
               >
-                {isLoading ? "Processing..." : "Add Collateral"}
+                {isLoading ? "Processing..." : hasCLTAllowance ? "Add Collateral" : "Approve CLT"}
               </button>
             </div>
           </div>
@@ -460,11 +593,14 @@ const Main: React.FC = () => {
                 <p className="text-xs text-gray-500 mt-1">
                   Deposited: {formatEther(userCollateral ?? BigInt(0))} CLT
                 </p>
+                {getWithdrawError() && (
+                  <p className="text-xs text-red-500 mt-1">{getWithdrawError()}</p>
+                )}
               </div>
               <button
                 className="w-full bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
                 onClick={withdrawCollateral}
-                disabled={isLoading}
+                disabled={isLoading || (parsedWithdrawAmount === BigInt(0)) || !!getWithdrawError()}
               >
                 {isLoading ? "Processing..." : "Withdraw Collateral"}
               </button>
@@ -492,11 +628,14 @@ const Main: React.FC = () => {
                 <p className="text-xs text-gray-500 mt-1">
                   Available: {formatEther(availableBorrow ?? BigInt(0))} BFI
                 </p>
+                {getBorrowError() && (
+                  <p className="text-xs text-red-500 mt-1">{getBorrowError()}</p>
+                )}
               </div>
               <button
                 className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
                 onClick={borrowFunds}
-                disabled={isLoading}
+                disabled={isLoading || (parsedBorrowAmount === BigInt(0)) || !!getBorrowError()}
               >
                 {isLoading ? "Processing..." : "Borrow"}
               </button>
@@ -524,13 +663,16 @@ const Main: React.FC = () => {
                 <p className="text-xs text-gray-500 mt-1">
                   Outstanding: {formatEther(userLoan ?? BigInt(0))} BFI | Balance: {formatEther(userBFI ?? BigInt(0))} BFI
                 </p>
+                {getRepayError() && (
+                  <p className="text-xs text-red-500 mt-1">{getRepayError()}</p>
+                )}
               </div>
               <button
                 className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-medium py-3 rounded-lg transition-colors"
-                onClick={repayLoan}
-                disabled={isLoading}
+                onClick={hasBFIAllowance ? repayLoan : approveBFI}
+                disabled={isLoading || (parsedRepayAmount === BigInt(0)) || !!getRepayError()}
               >
-                {isLoading ? "Processing..." : "Repay"}
+                {isLoading ? "Processing..." : hasBFIAllowance ? "Repay" : "Approve BFI"}
               </button>
             </div>
           </div>
@@ -541,20 +683,20 @@ const Main: React.FC = () => {
           <h3 className="text-lg font-bold text-gray-800 mb-4">Debug Info</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <div>
-              <p className="font-medium">CLT Input:</p>
-              <p className="text-gray-600">"{cltInput}"</p>
+              <p className="font-medium">CLT Allowance:</p>
+              <p className="text-gray-600">{formatEther(cltAllowance ?? BigInt(0))}</p>
             </div>
             <div>
-              <p className="font-medium">Borrow Input:</p>
-              <p className="text-gray-600">"{borrowInput}"</p>
+              <p className="font-medium">BFI Allowance:</p>
+              <p className="text-gray-600">{formatEther(bfiAllowance ?? BigInt(0))}</p>
             </div>
             <div>
-              <p className="font-medium">Repay Input:</p>
-              <p className="text-gray-600">"{repayInput}"</p>
+              <p className="font-medium">Has CLT Allowance:</p>
+              <p className="text-gray-600">{hasCLTAllowance ? "Yes" : "No"}</p>
             </div>
             <div>
-              <p className="font-medium">Withdraw Input:</p>
-              <p className="text-gray-600">"{withdrawInput}"</p>
+              <p className="font-medium">Has BFI Allowance:</p>
+              <p className="text-gray-600">{hasBFIAllowance ? "Yes" : "No"}</p>
             </div>
           </div>
         </div>
