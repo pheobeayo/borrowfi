@@ -291,7 +291,7 @@ const Main: React.FC = () => {
     }
   };
 
-  // Simplified input change handler
+  
   const handleInputChange = (
     setter: React.Dispatch<React.SetStateAction<string>>
   ) => (e: React.ChangeEvent<HTMLInputElement>): void => {
