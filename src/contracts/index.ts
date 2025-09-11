@@ -15,11 +15,11 @@ const contracts = {
     abi: borrowFiAbi,
   },
   cltToken: {
-    address: "0x40F01b39E488e30E7Fa67522E5B2622F42DF44B0",
+    address: "0x2593ef305026896ACD54b8E2Ef15d5a7D69F4D65",
     abi: erc20Abi,
   },
   borrowToken: {
-    address: "0x40F01b39E488e30E7Fa67522E5B2622F42DF44B0",
+    address: "0xE4A344e73188C792Ea7e273a1BA0406f09350024",
     abi: erc20Abi,
   },
 } as const satisfies TContracts;
